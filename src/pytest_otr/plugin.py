@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 import pathlib
 import platform
+import socket
+import warnings
+from typing import IO
 
 import pytest
 
@@ -20,13 +23,36 @@ def pytest_addoption(parser):
         metavar="PATH",
         help="Write an Open Test Reporting (OTR) events XML file to PATH",
     )
+    parser.addoption(
+        "--otr-socket",
+        dest="otr_socket",
+        default=None,
+        type=int,
+        metavar="PORT",
+        help="Stream OTR events to 127.0.0.1:PORT (mutually exclusive with --otr-report)",
+    )
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     path = config.getoption("otr_report")
-    if path and not getattr(config, "workerinput", None):
-        config._otr = OtrReporter(path)
+    port = config.getoption("otr_socket")
+    if port and path:
+        raise pytest.UsageError("specify either --otr-report or --otr-socket")
+    if config.getoption("workerinput", None) is not None:
+        return
+    if path:
+        config._otr = OtrReporter(pathlib.Path(path))
+        config.pluginmanager.register(config._otr)
+    elif port:
+        try:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        except OSError as exc:
+            warnings.warn(f"--otr-socket: cannot connect to 127.0.0.1:{port}: {exc}")
+            return
+        sock.settimeout(None)
+        stream = sock.makefile("w", encoding="utf-8")
+        config._otr = OtrReporter(stream)
         config.pluginmanager.register(config._otr)
 
 
@@ -39,17 +65,36 @@ def pytest_unconfigure(config):
 
 
 class OtrReporter:
-    def __init__(self, path: str):
-        report_path = pathlib.Path(path)
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        self._writer = EventWriter(report_path)
+    def __init__(self, target: pathlib.Path | IO[str]):
+        if isinstance(target, pathlib.Path):
+            target.parent.mkdir(parents=True, exist_ok=True)
+        self._writer = EventWriter(target)
         self._counter = 0
-        self._modules: dict[str, str] = {}
+        self._containers: dict[str, str] = {}
+        self._container_order: list[str] = []
         self._tests: dict[str, dict] = {}
 
     def _next_id(self) -> str:
         self._counter += 1
         return str(self._counter)
+
+    def _container_chain(self, nodeid: str) -> str:
+        """Ensures containers for every prefix of nodeid exist, returns leaf container id."""
+        parts = nodeid.split("::")
+        current_parent = ROOT_ID
+        leaf_id = ROOT_ID
+        for i in range(1, len(parts)):
+            key = "::".join(parts[:i])
+            if key not in self._containers:
+                container_id = self._next_id()
+                self._containers[key] = container_id
+                self._container_order.append(key)
+                self._writer.started(
+                    container_id, now(), parts[i - 1], parent_id=current_parent
+                )
+            leaf_id = self._containers[key]
+            current_parent = leaf_id
+        return leaf_id
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionstart(self, session):
@@ -64,7 +109,7 @@ class OtrReporter:
 
     def pytest_runtest_logreport(self, report):
         nodeid = report.nodeid
-        module_id = self._module_container_id(nodeid)
+        container_id = self._container_chain(nodeid)
         if report.when == "setup":
             self._tests[nodeid] = {
                 "id": self._next_id(),
@@ -74,7 +119,7 @@ class OtrReporter:
                 "name": nodeid.split("::")[-1],
             }
             self._writer.started(
-                self._tests[nodeid]["id"], now(), self._tests[nodeid]["name"], parent_id=module_id
+                self._tests[nodeid]["id"], now(), self._tests[nodeid]["name"], parent_id=container_id
             )
         if nodeid in self._tests:
             self._update_status(nodeid, report)
@@ -87,14 +132,6 @@ class OtrReporter:
                     reason=test["reason"],
                     outputs=test["outputs"],
                 )
-
-    def _module_container_id(self, nodeid: str) -> str:
-        module = nodeid.split("::")[0]
-        if module not in self._modules:
-            module_id = self._next_id()
-            self._modules[module] = module_id
-            self._writer.started(module_id, now(), module, parent_id=ROOT_ID)
-        return self._modules[module]
 
     def _update_status(self, nodeid: str, report):
         test = self._tests[nodeid]
@@ -112,21 +149,19 @@ class OtrReporter:
             test["reason"] = reason
             return
         if outcome == "passed":
-            if getattr(report, "wasxfail", None):
+            if hasattr(report, "wasxfail"):
                 test["status"] = "FAILED"
-                test["reason"] = f"XPASS: {report.wasxfail}"
+                test["reason"] = f"XPASS: {report.wasxfail or ''}"
             elif test["status"] is None:
                 test["status"] = "SUCCESSFUL"
             return
         if outcome == "skipped":
-            wasxfail = getattr(report, "wasxfail", None)
-            reason = str(report.longrepr) if report.longrepr else None
-            if wasxfail:
+            if hasattr(report, "wasxfail"):
                 test["status"] = "SKIPPED"
-                test["reason"] = f"xfail: {wasxfail}"
+                test["reason"] = f"xfail: {report.wasxfail or ''}"
             elif test["status"] is None:
                 test["status"] = "SKIPPED"
-                test["reason"] = reason
+                test["reason"] = str(report.longrepr) if report.longrepr else None
             return
 
     def pytest_collectreport(self, report):
@@ -140,8 +175,8 @@ class OtrReporter:
                 )
 
     def pytest_sessionfinish(self, session, exitstatus):
-        for module, module_id in self._modules.items():
-            self._writer.finished(module_id, now(), status="SUCCESSFUL")
+        for key in reversed(self._container_order):
+            self._writer.finished(self._containers[key], now(), status="SUCCESSFUL")
         self._writer.finished(ROOT_ID, now(), status="SUCCESSFUL")
         self._writer.close()
 

@@ -10,8 +10,14 @@ maintained by the JUnit team.
 pytest --otr-report events.xml
 ```
 
-Writes an OTR `events-0.2.0.xsd`-conformant XML file. Validate with the
-official CLI:
+Or stream events live to a consumer on 127.0.0.1 (e.g. a
+[listener daemon](https://github.com/ota4j-team/open-test-reporting/#event-based-format)):
+
+```
+pytest --otr-socket 8080
+```
+
+Validate with the official CLI:
 
 ```
 java -jar open-test-reporting-cli-0.2.7-standalone.jar validate events.xml
@@ -27,17 +33,20 @@ java -jar open-test-reporting-cli-0.2.7-standalone.jar html-report --output repo
 | failed (call)               | FAILED      | reason = longreprtext          |
 | failed (setup/teardown)     | ERRORED     | reason = longreprtext          |
 | xfail (failed as expected)  | SKIPPED     | reason = "xfail: ..."          |
-| xpass (passed unexpectedly) | FAILED      | reason = "XPASS: ..."          |
+| xpass (unexpected pass)     | FAILED      | reason = "XPASS: ..."          |
+| xpass with `strict=True`    | FAILED      | reason = "[XPASS(strict)] ..." |
 | collection error            | ABORTED     | container-level                |
 
 Captured stdout/stderr of each test is attached as `<output>` elements
 under `<attachments>`.
 
+Hierarchy: root session → file container → class container → test.
+
 ## Known limitations
 
-- Containers are file-level only (classes are not separate containers).
-- No CI consumer supports OTR yet (Codecov: see codecov/feedback#857).
 - Schema is still 0.2.x; output targets events-0.2.0.xsd.
+- `--otr-socket` connects once at session start and fails with a warning
+  (no report) if the consumer is not listening.
 
 ## Development
 

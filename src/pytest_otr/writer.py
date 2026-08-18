@@ -3,6 +3,7 @@ from __future__ import annotations
 import xml.sax.saxutils
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import IO
 
 EVENTS_NS = "https://schemas.opentest4j.org/reporting/events/0.2.0"
 CORE_NS = "https://schemas.opentest4j.org/reporting/core/0.2.0"
@@ -17,10 +18,13 @@ def _escape(value: str) -> str:
 
 
 class EventWriter:
-    """Streams OTR event-based XML to a file, one event element at a time."""
+    """Streams OTR event-based XML to a file or text stream, one event at a time."""
 
-    def __init__(self, path: Path):
-        self._file = path.open("w", encoding="utf-8")
+    def __init__(self, target: Path | IO[str]):
+        if isinstance(target, Path):
+            self._file = target.open("w", encoding="utf-8")
+        else:
+            self._file = target
         self._file.write(
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             f'<e:events xmlns="{CORE_NS}" xmlns:e="{EVENTS_NS}">\n'
