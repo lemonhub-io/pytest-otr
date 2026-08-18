@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pytest-otr"
+version = "0.1.0"
+description = "pytest plugin writing Open Test Reporting (OTR) XML reports"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+dependencies = ["pytest>=8.0"]
+classifiers = [
+    "Framework :: Pytest",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+]
+
+[project.entry-points.pytest11]
+pytest_otr = "pytest_otr.plugin"
+
+[project.optional-dependencies]
+test = ["lxml>=5.0", "pytest-xdist>=3.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pytest_otr"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
