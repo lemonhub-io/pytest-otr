@@ -25,7 +25,7 @@ def pytest_addoption(parser):
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     path = config.getoption("otr_report")
-    if path:
+    if path and not getattr(config, "workerinput", None):
         config._otr = OtrReporter(path)
         config.pluginmanager.register(config._otr)
 
