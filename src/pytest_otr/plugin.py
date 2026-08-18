@@ -98,6 +98,11 @@ class OtrReporter:
 
     def _update_status(self, nodeid: str, report):
         test = self._tests[nodeid]
+        if report.when == "call":
+            for source in ("capstdout", "capstderr"):
+                captured = getattr(report, source, None)
+                if captured:
+                    test["outputs"].append((source[3:], captured))
         outcome = report.outcome
         if outcome == "failed":
             status, reason = "FAILED", report.longreprtext
