@@ -45,7 +45,9 @@ def test_outputs_written_in_core_namespace(tmp_path):
         )
 
     root = ET.parse(path).getroot()
-    output = root.find(f"{{{EVENTS_NS}}}finished/{{{CORE_NS}}}output")
+    output = root.find(
+        f"{{{EVENTS_NS}}}finished/{{{CORE_NS}}}attachments/{{{CORE_NS}}}output"
+    )
     assert output is not None
     assert output.attrib["source"] == "stdout"
     assert output.text == "hello\n"

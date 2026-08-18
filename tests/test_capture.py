@@ -18,7 +18,9 @@ def test_captures_stdout_and_stderr(pytester):
     result = pytester.runpytest("--otr-report", "events.xml")
     assert result.ret == 0
     root = ET.parse(str(pytester.path / "events.xml")).getroot()
-    outputs = root.findall(f"{{{EVENTS_NS}}}finished/{{{CORE_NS}}}output")
+    outputs = root.findall(
+        f"{{{EVENTS_NS}}}finished/{{{CORE_NS}}}attachments/{{{CORE_NS}}}output"
+    )
     sources = {o.attrib["source"]: o.text for o in outputs}
     assert sources.get("stdout") == "hello stdout\n"
     assert sources.get("stderr") == "hello stderr\n"

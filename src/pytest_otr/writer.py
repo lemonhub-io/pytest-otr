@@ -66,6 +66,12 @@ class EventWriter:
         outputs: list[tuple[str, str]] | None = None,
     ) -> None:
         inner: list[str] = []
+        if outputs:
+            attachments = "".join(
+                f'<output source="{_escape(source)}" time="{_escape(time)}">{_escape(text)}</output>'
+                for source, text in outputs
+            )
+            inner.append(f"<attachments>{attachments}</attachments>")
         if status is not None:
             result = f'<result status="{_escape(status)}"'
             if reason:
@@ -73,10 +79,6 @@ class EventWriter:
             else:
                 result += "/>"
             inner.append(result)
-        for source, text in outputs or ():
-            inner.append(
-                f'<output source="{_escape(source)}" time="{_escape(time)}">{_escape(text)}</output>'
-            )
         if inner:
             self._write(
                 f'<e:finished id="{_escape(event_id)}" time="{_escape(time)}">'
