@@ -124,6 +124,16 @@ class OtrReporter:
                 test["reason"] = reason
             return
 
+    def pytest_collectreport(self, report):
+        if report.failed and not report.nodeid.startswith("::"):
+            module = report.nodeid.split("::")[0] if "::" in report.nodeid else str(report.nodeid)
+            if module:
+                container_id = self._next_id()
+                self._writer.started(container_id, now(), module, parent_id=ROOT_ID)
+                self._writer.finished(
+                    container_id, now(), status="ABORTED", reason=str(report.longrepr)
+                )
+
     def pytest_sessionfinish(self, session, exitstatus):
         for module, module_id in self._modules.items():
             self._writer.finished(module_id, now(), status="SUCCESSFUL")
